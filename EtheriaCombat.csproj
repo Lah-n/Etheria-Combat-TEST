@@ -1,0 +1,149 @@
+using EtheriaCombat.Models;
+using EtheriaCombat.Simulation;
+
+namespace EtheriaCombat.Display;
+
+/// <summary>
+/// Renders combat results to the console with colour-coded rarity
+/// and a formatted leaderboard table.
+/// </summary>
+public static class LeaderboardRenderer
+{
+    // ANSI colour codes
+    private const string Reset  = "\u001b[0m";
+    private const string Bold   = "\u001b[1m";
+    private const string Dim    = "\u001b[2m";
+    private const string Gold   = "\u001b[33m";
+    private const string Cyan   = "\u001b[36m";
+    private const string Green  = "\u001b[32m";
+    private const string Red    = "\u001b[31m";
+    private const string Purple = "\u001b[35m";
+    private const string White  = "\u001b[37m";
+    private const string Gray   = "\u001b[90m";
+
+    public static void RenderHeader()
+    {
+        Console.WriteLine();
+        Console.WriteLine($"{Gold}{Bold}  ╔═══════════════════════════════════════════════════╗{Reset}");
+        Console.WriteLine($"{Gold}{Bold}  ║         ETHERIA  ·  COMBAT  SIMULATION            ║{Reset}");
+        Console.WriteLine($"{Gold}{Bold}  ║         Arena of Champions  —  Season 8           ║{Reset}");
+        Console.WriteLine($"{Gold}{Bold}  ╚═══════════════════════════════════════════════════╝{Reset}");
+        Console.WriteLine();
+    }
+
+    public static void RenderLeaderboard(Leaderboard board)
+    {
+        Console.WriteLine($"{Bold}{Cyan}  CLASS ANALYTICS — TOURNAMENT STANDINGS{Reset}");
+        Console.WriteLine($"{Gray}  {board.Rankings.Count} fighters · {board.AllResults.Count} total matches{Reset}");
+        Console.WriteLine();
+
+        // Table header
+        Console.WriteLine($"  {Gray}{"RNK",-4} {"FIGHTER",-24} {"WEAPON",-30} {"VIGOR",-6} {"W",-5} {"L",-5} {"WIN%",-8} {"COINS",-8}{Reset}");
+        Console.WriteLine($"  {Gray}{"───",-4} {"──────────────────────",-24} {"────────────────────────────",-30} {"─────",-6} {"──",-5} {"──",-5} {"────",-8} {"─────",-8}{Reset}");
+
+        foreach (var entry in board.Rankings)
+        {
+            string rankStr = entry.Rank switch
+            {
+                1 => $"{Gold}#{entry.Rank,-3}{Reset}",
+                2 => $"{White}#{entry.Rank,-3}{Reset}",
+                3 => $"{Cyan}#{entry.Rank,-3}{Reset}",
+                _ => $"{Gray}#{entry.Rank,-3}{Reset}"
+            };
+
+            string rarityColor = RarityColor(entry.Rarity);
+            string winRateColor = entry.WinRate >= 0.6 ? Green
+                                : entry.WinRate >= 0.45 ? White
+                                : Red;
+
+            string coinStr = entry.TotalCurrencyEarned > 0
+                ? $"{Gold}{entry.TotalCurrencyEarned,5}{Reset}"
+                : $"{Gray}    —{Reset}";
+
+            Console.WriteLine(
+                $"  {rankStr} " +
+                $"{Bold}{entry.FighterName,-24}{Reset}" +
+                $"{rarityColor}{entry.WeaponName,-30}{Reset}" +
+                $"{Cyan}{entry.VigorLevel,-6}{Reset}" +
+                $"{Green}{entry.Wins,-5}{Reset}" +
+                $"{Red}{entry.Losses,-5}{Reset}" +
+                $"{winRateColor}{entry.WinRate:P0,-8}{Reset}" +
+                coinStr
+            );
+        }
+
+        Console.WriteLine();
+
+        // Class spread — which weapons appear in the top 3
+        RenderClassAnalytics(board);
+    }
+
+    public static void RenderClassAnalytics(Leaderboard board)
+    {
+        Console.WriteLine($"{Bold}{Cyan}  CLASS SPREAD — TOP 10 WEAPONS BY APPEARANCE{Reset}");
+        Console.WriteLine();
+
+        var weaponStats = board.Rankings
+            .GroupBy(e => e.WeaponName)
+            .Select(g => new
+            {
+                Weapon = g.Key,
+                Count = g.Count(),
+                AvgWinRate = g.Average(e => e.WinRate),
+                Rarity = g.First().Rarity
+            })
+            .OrderByDescending(w => w.AvgWinRate)
+            .Take(10)
+            .ToList();
+
+        int maxCount = weaponStats.Max(w => w.Count);
+
+        foreach (var ws in weaponStats)
+        {
+            string rarityColor = RarityColor(ws.Rarity);
+            int barWidth = (int)Math.Round((double)ws.Count / maxCount * 20);
+            string bar = new string('█', barWidth) + new string('░', 20 - barWidth);
+            string wrColor = ws.AvgWinRate >= 0.55 ? Green : ws.AvgWinRate >= 0.45 ? White : Red;
+
+            Console.WriteLine(
+                $"  {rarityColor}{ws.Weapon,-30}{Reset} " +
+                $"{wrColor}{bar}{Reset} " +
+                $"{wrColor}{ws.AvgWinRate:P0}{Reset}"
+            );
+        }
+
+        Console.WriteLine();
+
+        // Summary stat block
+        var totalFights = board.AllResults.Count;
+        var avgTicks = board.AllResults.Average(r => r.TicksElapsed);
+        var topEarner = board.Rankings.MaxBy(e => e.TotalCurrencyEarned);
+
+        Console.WriteLine($"{Bold}{Cyan}  SEASON SUMMARY{Reset}");
+        Console.WriteLine($"  {Gray}Total matches simulated : {White}{totalFights}{Reset}");
+        Console.WriteLine($"  {Gray}Avg fight duration      : {White}{avgTicks / 20:F1}s{Reset}");
+        if (topEarner?.TotalCurrencyEarned > 0)
+            Console.WriteLine($"  {Gray}Top coin earner         : {Gold}{topEarner.FighterName} ({topEarner.TotalCurrencyEarned} coins){Reset}");
+        Console.WriteLine();
+    }
+
+    public static void RenderFightLog(FightResult result, bool verbose = false)
+    {
+        if (!verbose) return;
+
+        Console.WriteLine($"{Gray}─────────────────────────────────────────────{Reset}");
+        foreach (var line in result.Log)
+            Console.WriteLine($"{Gray}  {line}{Reset}");
+        Console.WriteLine();
+    }
+
+    private static string RarityColor(Rarity rarity) => rarity switch
+    {
+        Rarity.Common    => Gray,
+        Rarity.Rare      => Cyan,
+        Rarity.Epic      => Purple,
+        Rarity.Legendary => Gold,
+        Rarity.Special   => Red,
+        _                => Reset
+    };
+}
